@@ -5,7 +5,7 @@ WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
 
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/4via6-dns .
+RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/4via6-dns .
 
 FROM gcr.io/distroless/static-debian12:nonroot
 

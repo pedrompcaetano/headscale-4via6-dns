@@ -10,11 +10,11 @@ MagicDNS-style names of the form:
 <ipv4-with-dashes>-via-<site-id>.<domain>
 ```
 
-For example, with domain `4via6.example.net`, `10.100.10.1` in site
+For example, with `dns.base_domain: example.com`, `10.100.10.1` in site
 ID `1` resolves as:
 
 ```text
-10-100-10-1-via-1.4via6.example.net AAAA fd7a:115c:a1e0:b1a:0:1:a64:a01
+10-100-10-1-via-1.example.com AAAA fd7a:115c:a1e0:b1a:0:1:a64:a01
 ```
 
 Resolution is restricted to 4via6 routes that Headscale currently serves:
@@ -55,9 +55,9 @@ go build -o 4via6-dns .
 Set the required options through flags or environment variables:
 
 ```sh
-HEADSCALE_URL="https://headscale.example.com" \
+HEADSCALE_URL="https://headscale.example.net" \
 HEADSCALE_API_KEY="<api-key>" \
-DOMAIN="4via6.example.net" \
+DOMAIN="example.com" \
 LISTEN_ADDR=":53" \
 ./4via6-dns
 ```
@@ -77,26 +77,27 @@ needs outbound HTTPS access to Headscale.
 
 ## Headscale configuration
 
-Route queries for a dedicated domain **outside `dns.base_domain`** to the
-sidecar with split DNS:
+Route queries for your domain to the sidecar with split DNS. You can point
+`dns.nameservers.split` at `dns.base_domain` itself so 4via6 names live directly
+under your MagicDNS domain:
 
 ```yaml
 dns:
   base_domain: example.com
   nameservers:
     split:
-      # Must not be a subdomain of dns.base_domain (see note below).
-      4via6.example.net:
+      example.com:
         # Tailnet address where the sidecar listens on UDP/TCP 53.
         - fd7a:115c:a1e0::1234
 ```
 
-The domain must not be `dns.base_domain` or a subdomain of it. Tailscale's
-client resolver treats `dns.base_domain` (`LocalDomains`) as authoritative and
-returns `NXDOMAIN` for unknown names under it before consulting split DNS
-routes, so a split route such as `4via6.example.com` under
-`base_domain: example.com` is never forwarded to the sidecar. Use a separate
-domain (for example `4via6.example.net` while the base domain is `example.com`).
+With this configuration, the Tailscale client still answers exact MagicDNS node
+names and `dns.extra_records` locally from its host map; other names under
+`dns.base_domain` are forwarded to the sidecar, which answers `AAAA` for
+`<Q-R-S-T-via-X>.<domain>` inside active 4via6 routes and `NXDOMAIN` for other
+names. This works on Headscale v0.29.9 and current Tailscale clients (verified
+with real clients). A dedicated split domain outside `dns.base_domain` also
+works if you prefer not to route the base domain itself to the sidecar.
 
 The sidecar must be reachable at that address on port 53 from tailnet clients
 (UDP and TCP), including Headscale ACLs.
@@ -126,8 +127,8 @@ podman run -d --name 4via6-dns \
   --security-opt seccomp=4via6-dns-seccomp.json \
   --sysctl net.ipv4.ip_unprivileged_port_start=53 \
   -e LISTEN_ADDR=:53 \
-  -e DOMAIN=4via6.example.net \
-  -e HEADSCALE_URL=https://headscale.example.com \
+  -e DOMAIN=example.com \
+  -e HEADSCALE_URL=https://headscale.example.net \
   --env-file 4via6-dns.env \
   -p 53:53/udp -p 53:53/tcp \
   4via6-dns:latest
@@ -151,8 +152,8 @@ NoNewPrivileges=true
 SeccompProfile=/path/to/4via6-dns-seccomp.json
 Sysctl=net.ipv4.ip_unprivileged_port_start=53
 Environment=LISTEN_ADDR=:53
-Environment=DOMAIN=4via6.example.net
-Environment=HEADSCALE_URL=https://headscale.example.com
+Environment=DOMAIN=example.com
+Environment=HEADSCALE_URL=https://headscale.example.net
 EnvironmentFile=/path/to/4via6-dns.env
 # Add Network=/PublishPort= as appropriate for the tailnet address.
 ```
@@ -180,7 +181,7 @@ CGO_ENABLED=0 go build -o /tmp/4via6-dns .
 Query the sidecar directly, for example:
 
 ```sh
-dig @fd7a:115c:a1e0::1234 10-100-10-1-via-1.4via6.example.net AAAA
+dig @fd7a:115c:a1e0::1234 10-100-10-1-via-1.example.com AAAA
 ```
 
 ## Prototype limitations
